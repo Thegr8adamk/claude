@@ -245,8 +245,9 @@ export const LINES=[
  "Need something for YOUR business? We can do that too!",
  "Custom games, voice-overs, story videos, and smart AI tools.",
  "We work fast, and we keep the price fair!",
+ "This studio is run by two creators, Adam Kennedy and Jarrod Compton!",
  "Check out our portfolio with the link on this card!",
- "Then send Adam a message, and let's make something amazing!",
+ "Then send Adam or Jarrod a message, and let's make something amazing!",
  "Starr Studio HQ. Every story, a star!"
 ];
 const TOTAL=LINES.reduce((a,l)=>a+l.length,0);
