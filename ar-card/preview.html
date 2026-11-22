@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Starr Studio HQ – Pick your host</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:radial-gradient(circle at 50% 35%,#1b2c4a,#0b1424 75%);color:#f5f2eb;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;touch-action:none}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #top{position:fixed;left:0;right:0;top:calc(10px + env(safe-area-inset-top));text-align:center;z-index:3;pointer-events:none}
+  #top b{font-size:20px;letter-spacing:.04em}
+  #top span{display:block;font-size:14px;color:#b9c0cf;margin-top:2px}
+  .lab{position:fixed;z-index:3;font-weight:800;font-size:17px;padding:6px 14px;border-radius:999px;background:rgba(0,0,0,.45);transform:translateX(-50%);pointer-events:none;white-space:nowrap}
+  #cap{position:fixed;left:12px;right:12px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:3;text-align:center;font-size:20px;font-weight:700;line-height:1.25;text-shadow:0 2px 10px #000,0 0 3px #000;min-height:50px;pointer-events:none}
+  #btns{position:fixed;left:0;right:0;bottom:calc(18px + env(safe-area-inset-bottom));z-index:4;display:flex;gap:12px;justify-content:center}
+  button{font:inherit;font-weight:800;border:0;border-radius:999px;padding:14px 26px;font-size:18px;background:#f5bc42;color:#1a1405}
+  button.ghost{background:rgba(255,255,255,.16);color:#f5f2eb}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="top"><b>STARR STUDIO HQ</b><span>Drag to look all around. Pinch to zoom.</span></div>
+<div class="lab" id="labA">A · Exact logo</div>
+<div class="lab" id="labB">B · With face and arms</div>
+<div id="cap"></div>
+<div id="btns"><button id="play">▶ Play with voice</button><button id="replay" class="ghost" style="display:none">↻ Replay</button></div>
+<audio id="voice" src="pitch.mp3" preload="auto" playsinline></audio>
+
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {buildHost,animateHost,makeEnv,addLights,Fireworks,captionAt,VoiceMeter} from './host.js';
+
+const $=id=>document.getElementById(id);
+const voice=$('voice'), cap=$('cap');
+const canvas=$('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene(); scene.environment=makeEnv(renderer); addLights(scene);
+const camera=new THREE.PerspectiveCamera(35,1,0.1,100);
+const A=buildHost('a'), B=buildHost('b'); scene.add(A.root,B.root);
+const fxGroup=new THREE.Group(); fxGroup.position.z=-2.2; scene.add(fxGroup);
+const fw=new Fireworks(fxGroup);
+const controls=new OrbitControls(camera,canvas); controls.enablePan=false; controls.enableDamping=true; controls.minDistance=3; controls.maxDistance=22;
+
+let portrait=false;
+function layout(){
+  const w=innerWidth,h=innerHeight; renderer.setSize(w,h,false); camera.aspect=w/h;
+  portrait=h>w*1.05;
+  const tan=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
+  let dist;
+  if(portrait){ A.root.position.set(0,1.75,0); B.root.position.set(0,-1.75,0); dist=Math.max(7.6/(2*tan),3.6/(2*tan*camera.aspect)); fw.yBase=-3; fw.yRange=6; fxGroup.position.y=0; }
+  else{ A.root.position.set(-1.8,0,0); B.root.position.set(1.8,0,0); dist=Math.max(3.8/(2*tan),8.2/(2*tan*camera.aspect)); fw.yBase=-1.2; fw.yRange=2.8; fxGroup.position.y=0; }
+  camera.position.set(0,0.2,dist); controls.target.set(0,0.0,0); camera.updateProjectionMatrix(); controls.update();
+}
+addEventListener('resize',layout); layout();
+const project=(v)=>{const p=v.clone().project(camera);return [(p.x*0.5+0.5)*innerWidth,(-p.y*0.5+0.5)*innerHeight];};
+function placeLabels(){
+  for(const [h,el] of [[A,$('labA')],[B,$('labB')]]){
+    const [x,y]=project(new THREE.Vector3(h.root.position.x,h.root.position.y-1.15,0));
+    el.style.left=x+'px'; el.style.top=Math.min(innerHeight-200,y)+'px';
+  }
+}
+
+const meter=new VoiceMeter(voice);
+let speaking=false, celebrating=0, clock=new THREE.Clock();
+function startPlay(){
+  meter.setup(); meter.resume(); cap.textContent='';
+  voice.currentTime=0; fw.stop(); celebrating=0;
+  voice.play().then(()=>{speaking=true;$('play').style.display='none';$('replay').style.display='none';}).catch(()=>{cap.textContent='Tap Play again to hear the voice';});
+}
+voice.addEventListener('ended',()=>{ speaking=false; celebrating=11; fw.start(10); cap.textContent='Thanks for tuning in!'; $('replay').style.display='inline-block'; });
+$('play').addEventListener('click',startPlay);
+$('replay').addEventListener('click',startPlay);
+
+renderer.setAnimationLoop(()=>{
+  const dt=Math.min(clock.getDelta(),0.05), t=clock.elapsedTime;
+  const lvl=meter.update(dt,speaking,t);
+  if(celebrating>0) celebrating-=dt;
+  const mode=speaking?'talk':(celebrating>0?'celebrate':'idle');
+  animateHost(A,t,lvl,mode,0); animateHost(B,t,lvl,mode,1.3);
+  if(speaking&&voice.duration) cap.textContent=captionAt(voice.currentTime,voice.duration);
+  fw.update(dt,portrait?2.6:5);
+  controls.update(); placeLabels();
+  renderer.render(scene,camera);
+});
+window.__ready=true;
+window.__test={fire:()=>voice.dispatchEvent(new Event('ended'))};
+</script>
+</body>
+</html>
