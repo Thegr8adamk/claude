@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Starr Studio HQ – Pick your host</title>
+<title>Starr Studio HQ – Meet your host</title>
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;background:radial-gradient(circle at 50% 35%,#1b2c4a,#0b1424 75%);color:#f5f2eb;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;touch-action:none}
@@ -21,8 +21,7 @@
 <body>
 <canvas id="c"></canvas>
 <div id="top"><b>STARR STUDIO HQ</b><span>Drag to look all around. Pinch to zoom.</span></div>
-<div class="lab" id="labA">A · Exact logo</div>
-<div class="lab" id="labB">B · With face and arms</div>
+<div class="lab" id="labA">Starr, your host</div>
 <div id="cap"></div>
 <div id="btns"><button id="play">▶ Play with voice</button><button id="replay" class="ghost" style="display:none">↻ Replay</button></div>
 <audio id="voice" src="pitch.mp3" preload="auto" playsinline></audio>
@@ -33,7 +32,7 @@
 <script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {buildHost,animateHost,makeEnv,addLights,Fireworks,captionAt,VoiceMeter} from './host.js';
+import {buildHost,animateHost,attachExtras,makeEnv,addLights,Fireworks,captionAt,VoiceMeter} from './host.js';
 
 const $=id=>document.getElementById(id);
 const voice=$('voice'), cap=$('cap');
@@ -42,7 +41,7 @@ const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 const scene=new THREE.Scene(); scene.environment=makeEnv(renderer); addLights(scene);
 const camera=new THREE.PerspectiveCamera(35,1,0.1,100);
-const A=buildHost('a'), B=buildHost('b'); scene.add(A.root,B.root);
+const A=buildHost('a'); scene.add(A.root); await attachExtras(A,'star_extras.glb');
 const fxGroup=new THREE.Group(); fxGroup.position.z=-2.2; scene.add(fxGroup);
 const fw=new Fireworks(fxGroup);
 const controls=new OrbitControls(camera,canvas); controls.enablePan=false; controls.enableDamping=true; controls.minDistance=3; controls.maxDistance=22;
@@ -53,14 +52,13 @@ function layout(){
   portrait=h>w*1.05;
   const tan=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
   let dist;
-  if(portrait){ A.root.position.set(0,1.75,0); B.root.position.set(0,-1.75,0); dist=Math.max(7.6/(2*tan),3.6/(2*tan*camera.aspect)); fw.yBase=-3; fw.yRange=6; fxGroup.position.y=0; }
-  else{ A.root.position.set(-1.8,0,0); B.root.position.set(1.8,0,0); dist=Math.max(3.8/(2*tan),8.2/(2*tan*camera.aspect)); fw.yBase=-1.2; fw.yRange=2.8; fxGroup.position.y=0; }
+  A.root.position.set(0,0,0); dist=Math.max(3.6/(2*tan),3.4/(2*tan*camera.aspect)); fw.yBase=-1.2; fw.yRange=3.2;
   camera.position.set(0,0.2,dist); controls.target.set(0,0.0,0); camera.updateProjectionMatrix(); controls.update();
 }
 addEventListener('resize',layout); layout();
 const project=(v)=>{const p=v.clone().project(camera);return [(p.x*0.5+0.5)*innerWidth,(-p.y*0.5+0.5)*innerHeight];};
 function placeLabels(){
-  for(const [h,el] of [[A,$('labA')],[B,$('labB')]]){
+  for(const [h,el] of [[A,$('labA')]]){
     const [x,y]=project(new THREE.Vector3(h.root.position.x,h.root.position.y-1.15,0));
     el.style.left=x+'px'; el.style.top=Math.min(innerHeight-200,y)+'px';
   }
@@ -82,7 +80,7 @@ renderer.setAnimationLoop(()=>{
   const lvl=meter.update(dt,speaking,t);
   if(celebrating>0) celebrating-=dt;
   const mode=speaking?'talk':(celebrating>0?'celebrate':'idle');
-  animateHost(A,t,lvl,mode,0); animateHost(B,t,lvl,mode,1.3);
+  animateHost(A,t,lvl,mode,0);
   if(speaking&&voice.duration) cap.textContent=captionAt(voice.currentTime,voice.duration);
   fw.update(dt,portrait?2.6:5);
   controls.update(); placeLabels();

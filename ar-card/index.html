@@ -11,14 +11,9 @@
   #stage{position:fixed;inset:0}
   #stage video,#freeVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
   #freeCanvas{position:absolute;inset:0;width:100%;height:100%}
-  #intro{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;background:radial-gradient(circle at 50% 30%,#1b2c4a,#0f1a2c 70%)}
-  #intro h1{font-size:30px;line-height:1.1;margin:14px 0 6px;letter-spacing:.04em}
-  #intro h1 span{color:var(--gold)}
-  #intro p{margin:6px 0;color:#b9c0cf;font-size:17px;max-width:320px}
-  .tag{font-family:Georgia,serif;font-style:italic;color:var(--gold);font-size:20px}
+  #sound{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(28px + env(safe-area-inset-bottom));z-index:7;background:var(--gold);color:#1a1405;font-size:20px;padding:14px 28px;box-shadow:0 4px 18px rgba(0,0,0,.5);display:none}
   button,.btn{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 26px;font-size:18px;background:var(--gold);color:#1a1405;text-decoration:none;cursor:pointer;display:inline-block}
   button.ghost,.btn.ghost{background:rgba(255,255,255,.14);color:var(--cream)}
-  #go{margin-top:22px;font-size:22px;padding:16px 34px}
   #status{position:fixed;left:0;right:0;top:calc(14px + env(safe-area-inset-top));z-index:5;text-align:center;font-weight:700;text-shadow:0 2px 8px #000;padding:0 16px}
   #bar{position:fixed;left:20%;right:20%;top:60px;height:8px;background:rgba(255,255,255,.2);border-radius:8px;z-index:5;overflow:hidden;display:none}
   #bar i{display:block;height:100%;width:0;background:var(--gold)}
@@ -33,21 +28,6 @@
 <video id="freeVideo" playsinline muted style="display:none"></video>
 <canvas id="freeCanvas" style="display:none"></canvas>
 
-<div id="intro">
-  <svg width="120" height="120" viewBox="-1.4 -1.5 2.8 2.9" aria-hidden="true">
-    <path d="M-1.1 0.1 A1.1 1.1 0 0 1 1.1 0.1" fill="none" stroke="#e3b957" stroke-width=".14"/>
-    <rect x="-1.25" y="-.25" width=".26" height=".7" rx=".08" fill="#e3b957"/>
-    <rect x="0.99" y="-.25" width=".26" height=".7" rx=".08" fill="#e3b957"/>
-    <path d="M0 -1 L.29 -.4 L.95 -.31 L.47 .15 L.59 .81 L0 .5 L-.59 .81 L-.47 .15 L-.95 -.31 L-.29 -.4Z" fill="#f0cc72"/>
-    <rect x="-.2" y="-.28" width=".4" height=".56" rx=".2" fill="#d8a844"/>
-  </svg>
-  <h1>STARR <span>STUDIO HQ</span></h1>
-  <div class="tag">Every story, a star.</div>
-  <p>Point your camera at the business card. Our host comes to life!</p>
-  <p style="font-size:14px">Turn your sound on.</p>
-  <button id="go">▶ Tap to Start</button>
-</div>
-
 <div id="status"></div>
 <div id="bar"><i></i></div>
 <button id="freeBtn" class="ghost">Cannot see card? Tap here</button>
@@ -58,6 +38,7 @@
   <a class="btn ghost" href="tel:+12172958955">Call</a>
   <button class="ghost" id="replay">↻ Replay</button>
 </div>
+<button id="sound">🔊 Tap for sound</button>
 <audio id="voice" src="pitch.mp3" preload="auto" playsinline></audio>
 
 <script type="importmap">
@@ -70,207 +51,54 @@
 
 <script type="module">
 import * as THREE from 'three';
-import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {buildHost,animateHost,attachExtras,makeEnv,addLights,Fireworks,captionAt,VoiceMeter} from './host.js';
 
 const $=id=>document.getElementById(id);
-const statusEl=$('status'), captionEl=$('caption'), actions=$('actions'), voice=$('voice');
+const statusEl=$('status'), captionEl=$('caption'), actions=$('actions'), voice=$('voice'), soundBtn=$('sound');
 const COMPILER_SRC='https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image.prod.js';
 
-/* ---------- captions (timed by text length) ---------- */
-const LINES=[
- "Heyyy, what's up, friend! Welcome to Starr Studio HQ!",
- "Every story is a star!",
- "We use AI to make big, bold entertainment!",
- "Games you can play on your phone!",
- "Audiobooks and audio plays with real voices!",
- "Vertical short series made for your screen!",
- "And AI books, comics, and card games!",
- "Need something for YOUR business? We can do that too!",
- "Custom games, voice-overs, story videos, and smart AI tools.",
- "We work fast, and we keep the price fair!",
- "Check out our portfolio with the link on this card!",
- "Then send Adam a message, and let's make something amazing!",
- "Starr Studio HQ. Every story, a star!"
-];
-const total=LINES.reduce((a,l)=>a+l.length,0);
-function captionAt(t,dur){
-  if(!dur) return '';
-  let acc=0;
-  for(const l of LINES){ acc+=l.length/total*dur; if(t<=acc) return l; }
-  return LINES[LINES.length-1];
-}
+const H=buildHost('a');
+const fw=new Fireworks(H.fx);
+const meter=new VoiceMeter(voice);
+let visible=false, popT=0, speaking=false, finished=false, soundOn=false, celebrate=0;
+let clock=new THREE.Clock(), baseScale=0.22, tracker=null, freeStream=null, envSet=false;
 
-/* ---------- build the host (star + headphones + mic) ---------- */
-function buildHost(){
-  const host=new THREE.Group();
-  const body=new THREE.Group(); host.add(body);
-
-  // star
-  const R=1, r=0.45, pts=[];
-  for(let i=0;i<10;i++){
-    const a=Math.PI/2+i*Math.PI/5, rr=i%2===0?R:r;
-    pts.push(new THREE.Vector2(Math.cos(a)*rr,Math.sin(a)*rr));
-  }
-  const shape=new THREE.Shape(pts);
-  const sg=new THREE.ExtrudeGeometry(shape,{depth:0.22,bevelEnabled:true,bevelThickness:0.07,bevelSize:0.06,bevelSegments:4});
-  sg.translate(0,0,-0.11);
-  const pos=sg.attributes.position, cols=[];
-  const light=new THREE.Color('#f6df9a'), dark=new THREE.Color('#b8872b'), c=new THREE.Color();
-  for(let i=0;i<pos.count;i++){
-    const t=THREE.MathUtils.clamp(0.5+(pos.getX(i)-pos.getY(i))*0.32,0,1);
-    c.copy(light).lerp(dark,t); cols.push(c.r,c.g,c.b);
-  }
-  sg.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));
-  const star=new THREE.Mesh(sg,new THREE.MeshStandardMaterial({vertexColors:true,metalness:0.45,roughness:0.35}));
-  body.add(star);
-
-  // mic
-  const mic=new THREE.Group(); mic.position.set(0,0.06,0.22); body.add(mic);
-  const goldMat=new THREE.MeshStandardMaterial({color:'#d9aa45',metalness:0.5,roughness:0.4});
-  const head=new THREE.Mesh(new THREE.CapsuleGeometry(0.2,0.3,8,20),goldMat); mic.add(head);
-  const darkMat=new THREE.MeshStandardMaterial({color:'#4a3a22',roughness:0.8,emissive:'#ffb020',emissiveIntensity:0});
-  const grille=[];
-  for(const sx of[-1,1]) for(let k=0;k<4;k++){
-    const b=new THREE.Mesh(new RoundedBoxGeometry(0.1,0.028,0.03,2,0.012),darkMat);
-    b.position.set(sx*0.095,0.17-k*0.1,0.185); mic.add(b); grille.push(b);
-  }
-  const holder=new THREE.Mesh(new THREE.TorusGeometry(0.29,0.028,10,40,Math.PI),goldMat);
-  holder.rotation.z=Math.PI; holder.position.y=0.06; mic.add(holder);
-  const stem=new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,0.38,12),goldMat); stem.position.y=-0.43; mic.add(stem);
-  const base=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.24,0.06,24),goldMat); base.position.y=-0.64; mic.add(base);
-
-  // headphones
-  const hpMat=new THREE.MeshStandardMaterial({color:'#e3b957',metalness:0.5,roughness:0.35,emissive:'#ffb020',emissiveIntensity:0});
-  const phones=new THREE.Group(); phones.position.set(0,0.12,0.02); body.add(phones);
-  const band=new THREE.Mesh(new THREE.TorusGeometry(1.1,0.075,14,60,Math.PI),hpMat); phones.add(band);
-  const cups=[];
-  for(const sx of[-1,1]){
-    const cup=new THREE.Mesh(new RoundedBoxGeometry(0.26,0.72,0.5,4,0.09),hpMat);
-    cup.position.set(sx*1.12,-0.02,0.04); phones.add(cup); cups.push(cup);
-  }
-
-  // fireworks container (behind star)
-  const fx=new THREE.Group(); fx.position.z=-0.8; host.add(fx);
-  return {host,body,head,mic,grille,hpMat,darkMat,phones,fx};
-}
-
-/* ---------- fireworks ---------- */
-const bursts=[];
-const FW_COLORS=['#ffd34d','#ffffff','#ff5a5a','#5ac8ff','#9d6bff','#6bff9d','#ff8fd0'];
-function spawnBurst(fx){
-  const n=140, g=new THREE.BufferGeometry();
-  const p=new Float32Array(n*3), v=[], col=new Float32Array(n*3);
-  const cx=(Math.random()*2-1)*2.4, cy=0.3+Math.random()*1.9, cz=(Math.random()-0.5)*0.6;
-  const base=new THREE.Color(FW_COLORS[Math.floor(Math.random()*FW_COLORS.length)]);
-  const alt=new THREE.Color(FW_COLORS[Math.floor(Math.random()*FW_COLORS.length)]);
-  for(let i=0;i<n;i++){
-    const th=Math.random()*Math.PI*2, ph=Math.acos(2*Math.random()-1), sp=0.6+Math.random()*1.1;
-    v.push(new THREE.Vector3(Math.sin(ph)*Math.cos(th),Math.sin(ph)*Math.sin(th),Math.cos(ph)*0.5).multiplyScalar(sp));
-    p[i*3]=cx;p[i*3+1]=cy;p[i*3+2]=cz;
-    const cc=Math.random()<0.7?base:alt; col[i*3]=cc.r;col[i*3+1]=cc.g;col[i*3+2]=cc.b;
-  }
-  g.setAttribute('position',new THREE.BufferAttribute(p,3));
-  g.setAttribute('color',new THREE.BufferAttribute(col,3));
-  const m=new THREE.PointsMaterial({size:0.09,vertexColors:true,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false});
-  const pts=new THREE.Points(g,m); fx.add(pts);
-  bursts.push({pts,v,age:0,life:1.9});
-}
-function updateBursts(dt,fx){
-  for(let i=bursts.length-1;i>=0;i--){
-    const b=bursts[i]; b.age+=dt;
-    const pa=b.pts.geometry.attributes.position;
-    for(let k=0;k<b.v.length;k++){
-      b.v[k].y-=0.9*dt; b.v[k].multiplyScalar(1-0.9*dt);
-      pa.array[k*3]+=b.v[k].x*dt; pa.array[k*3+1]+=b.v[k].y*dt; pa.array[k*3+2]+=b.v[k].z*dt;
-    }
-    pa.needsUpdate=true;
-    b.pts.material.opacity=Math.max(0,1-b.age/b.life);
-    if(b.age>=b.life){fx.remove(b.pts);b.pts.geometry.dispose();b.pts.material.dispose();bursts.splice(i,1);}
-  }
-}
-
-/* ---------- show state + animation ---------- */
-const H=buildHost();
-let visible=false, popT=0, speaking=false, finished=false, fireworksOn=false, fwTimer=0, fwTotal=0;
-let analyser=null, freq=null, audioCtx=null, level=0, clock=new THREE.Clock(), baseScale=0.2;
-
-function setupAnalyser(){
-  if(analyser) return;
-  try{
-    audioCtx=new (window.AudioContext||window.webkitAudioContext)();
-    const src=audioCtx.createMediaElementSource(voice);
-    analyser=audioCtx.createAnalyser(); analyser.fftSize=256;
-    src.connect(analyser); analyser.connect(audioCtx.destination);
-    freq=new Uint8Array(analyser.frequencyBinCount);
-  }catch(e){analyser=null;}
-}
 function animate(){
   const dt=Math.min(clock.getDelta(),0.05), t=clock.elapsedTime;
-  // audio level
-  let target=0;
-  if(speaking){
-    if(analyser){analyser.getByteFrequencyData(freq);let s=0;for(let i=2;i<40;i++)s+=freq[i];target=Math.min(1,s/(38*140));}
-    else target=0.5+0.5*Math.sin(t*14);
-  }
-  level+=(target-level)*Math.min(1,dt*18);
-  // pop-in
+  const level=meter.update(dt,speaking,t);
   popT=visible?Math.min(1,popT+dt*2.2):Math.max(0,popT-dt*4);
-  const pop=1-Math.pow(1-popT,3)*Math.cos(popT*8)*(1-popT)*0; // smooth
   const ease=popT<1?(1-Math.pow(1-popT,3))*(1+0.15*Math.sin(popT*Math.PI)):1;
-  H.host.scale.setScalar(Math.max(0.0001,baseScale*ease));
-  H.host.visible=popT>0.001;
-  // dance
-  const energy=speaking?1:(fireworksOn?1.3:0.35);
-  H.body.position.y=Math.abs(Math.sin(t*5.5))*0.12*energy+Math.sin(t*1.6)*0.04;
-  H.body.rotation.z=Math.sin(t*(speaking?5.5:2.2))*0.14*energy;
-  H.body.rotation.y=Math.sin(t*2.4)*0.35*(speaking||fireworksOn?1:0.4);
-  H.phones.rotation.z=Math.sin(t*11)*0.05*energy;
-  const pulse=1+level*0.35;
-  H.mic.scale.setScalar(pulse);
-  H.head.scale.set(1+level*0.1,1+level*0.18,1+level*0.1);
-  H.darkMat.emissiveIntensity=level*1.6;
-  H.hpMat.emissiveIntensity=level*0.5;
-  H.grille.forEach((g,i)=>g.scale.x=1+level*0.5*Math.abs(Math.sin(t*20+i)));
-  // fireworks
-  if(fireworksOn){
-    fwTimer-=dt; fwTotal+=dt;
-    if(fwTimer<=0){spawnBurst(H.fx); if(Math.random()<0.5)spawnBurst(H.fx); fwTimer=0.28+Math.random()*0.3;}
-    if(fwTotal>9){fireworksOn=false;}
-  }
-  updateBursts(dt,H.fx);
-  // captions
-  if(speaking&&voice.duration){ captionEl.textContent=captionAt(voice.currentTime,voice.duration); }
+  H.root.scale.setScalar(Math.max(0.0001,baseScale*ease));
+  H.root.visible=popT>0.001;
+  if(celebrate>0) celebrate-=dt;
+  animateHost(H,t,level,speaking?'talk':(celebrate>0?'celebrate':'idle'),0);
+  fw.update(dt,2.4);
+  if(speaking&&voice.duration) captionEl.textContent=captionAt(voice.currentTime,voice.duration);
 }
 
-/* ---------- pitch control ---------- */
 function startPitch(){
-  if(finished){return;}
-  setupAnalyser();
-  if(audioCtx&&audioCtx.state==='suspended') audioCtx.resume();
-  voice.play().then(()=>{speaking=true;statusEl.textContent='';}).catch(()=>{
-    statusEl.textContent='Tap the screen to hear the host'; document.body.addEventListener('click',()=>startPitch(),{once:true});
-  });
+  if(finished||!soundOn) return;
+  meter.setup(); meter.resume();
+  voice.play().then(()=>{speaking=true;statusEl.textContent='';}).catch(()=>{soundBtn.style.display='block';});
 }
-function pausePitch(){ if(!voice.paused){voice.pause();} speaking=false; }
+function pausePitch(){ if(!voice.paused) voice.pause(); speaking=false; }
 voice.addEventListener('ended',()=>{
-  speaking=false; finished=true; captionEl.textContent="Thanks for tuning in!";
-  fireworksOn=true; fwTimer=0; fwTotal=0; actions.style.display='flex';
+  speaking=false; finished=true; captionEl.textContent='Thanks for tuning in!';
+  celebrate=11; fw.start(10); actions.style.display='flex';
 });
 $('replay').addEventListener('click',()=>{
-  finished=false; fireworksOn=false; actions.style.display='none'; voice.currentTime=0; startPitch();
+  finished=false; fw.stop(); celebrate=0; actions.style.display='none'; voice.currentTime=0; startPitch();
+});
+soundBtn.addEventListener('click',()=>{
+  soundOn=true; soundBtn.style.display='none'; meter.setup(); meter.resume();
+  voice.play().then(()=>{ if(visible&&!finished){speaking=true;statusEl.textContent='';} else voice.pause(); }).catch(()=>{});
 });
 function onFound(){ visible=true; statusEl.textContent=''; if(!finished) startPitch(); }
 function onLost(){ visible=false; if(!finished) pausePitch(); statusEl.textContent='Point the camera at the card'; }
 
-/* ---------- start ---------- */
 function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('script '+src));document.head.appendChild(s);});}
 function loadImage(src){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=src;});}
-function addLights(scene){
-  scene.add(new THREE.AmbientLight(0xffffff,0.9));
-  const d=new THREE.DirectionalLight(0xffffff,2.2); d.position.set(1,2,3); scene.add(d);
-  const p=new THREE.PointLight(0xffd88a,40,0,2); p.position.set(-2,1,3); scene.add(p);
-}
-let tracker=null, freeStream=null;
+function prepScene(renderer,scene){ scene.environment=makeEnv(renderer); addLights(scene); }
 
 async function getTargetUrl(){
   try{
@@ -293,14 +121,14 @@ async function startTracked(){
   const url=await getTargetUrl();
   tracker=new MindARThree({container:$('stage'),imageTargetSrc:url,uiLoading:'no',uiScanning:'no',uiError:'no'});
   const {renderer,scene,camera}=tracker;
-  addLights(scene);
+  prepScene(renderer,scene);
   const anchor=tracker.addAnchor(0);
-  H.host.position.set(0,0.22,0.35); baseScale=0.2;
-  anchor.group.add(H.host);
+  H.root.position.set(0,0.3,0.4); baseScale=0.22;
+  anchor.group.add(H.root);
   anchor.onTargetFound=onFound; anchor.onTargetLost=onLost;
   await tracker.start();
   statusEl.textContent='Point the camera at the card';
-  $('freeBtn').style.display='block';
+  $('freeBtn').style.display='block'; soundBtn.style.display='block';
   renderer.setAnimationLoop(()=>{animate();renderer.render(scene,camera);});
 }
 
@@ -315,24 +143,25 @@ async function startFree(){
   const renderer=new THREE.WebGLRenderer({canvas:cv,alpha:true,antialias:true});
   renderer.setPixelRatio(Math.min(devicePixelRatio,2));
   const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(55,1,0.1,100);
-  addLights(scene); scene.add(H.host);
-  H.host.position.set(0,0.1,-4.2); baseScale=0.95;
+  prepScene(renderer,scene); scene.add(H.root);
+  H.root.position.set(0,0.1,-4.4); baseScale=0.7;
   const resize=()=>{const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();};
   resize(); addEventListener('resize',resize);
-  statusEl.textContent='';
+  statusEl.textContent=''; soundBtn.style.display=soundOn?'none':'block';
   visible=true; if(!finished) startPitch();
   renderer.setAnimationLoop(()=>{animate();renderer.render(scene,camera);});
 }
-
 $('freeBtn').addEventListener('click',startFree);
-$('go').addEventListener('click',async()=>{
-  $('intro').style.display='none';
-  // unlock audio inside the tap
-  try{ await voice.play(); voice.pause(); voice.currentTime=0; }catch(e){}
+
+/* open straight to the camera */
+(async()=>{
   statusEl.textContent='Starting camera…';
+  await attachExtras(H,'star_extras.glb');
+  if(new URLSearchParams(location.search).get('free')==='1'){ await startFree(); window.__ready=true; return; }
   try{ await startTracked(); }
-  catch(err){ console.error(err); statusEl.textContent='Card view is not ready. Showing host here.'; await startFree(); }
-});
+  catch(err){ console.error(err); statusEl.textContent=''; await startFree(); }
+  window.__ready=true;
+})();
 </script>
 </body>
 </html>

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
 /* ================= helpers ================= */
 export function makeEnv(renderer){
@@ -132,6 +133,25 @@ export function buildHost(variant='a'){
   return parts;
 }
 
+/* ====== Blender eyes + headphones (star_extras.glb) ====== */
+export function attachExtras(h,url){
+  return new Promise((res)=>{
+    new GLTFLoader().load(url,(g)=>{
+      const find=n=>{let f=null;g.scene.traverse(o=>{if(o.name===n)f=o;});return f;};
+      const ph=find('Phones'), eL=find('EyeL'), eR=find('EyeR');
+      if(ph){
+        while(h.phones.children.length) h.phones.remove(h.phones.children[0]);
+        h.phones.position.set(0,0,0.02); h.phones.add(ph); h.cups=[]; h.hpMat={emissiveIntensity:0};
+        h.glow=[];
+        ph.traverse(o=>{ if(o.isMesh&&o.material&&/HP_Gold/.test(o.material.name)){ o.material.emissive=new THREE.Color('#ffb43a'); o.material.envMapIntensity=1.2; h.glow.push(o.material);} });
+      }
+      h.eyes=[]; h.eyeBase=[];
+      for(const e of [eL,eR]) if(e){ h.body.add(e); h.eyes.push(e); h.eyeBase.push(e.position.clone()); }
+      res(h);
+    },undefined,()=>res(h));
+  });
+}
+
 /* ================= animation ================= */
 // mode: 'idle' | 'talk' | 'celebrate'
 export function animateHost(h,t,level,mode,phase=0){
@@ -150,6 +170,11 @@ export function animateHost(h,t,level,mode,phase=0){
   h.hpMat.emissiveIntensity=L*0.45;
   h.cups.forEach(c=>c.material.emissiveIntensity=L*0.5);
   h.slots.forEach((s,i)=>s.scale.x=1+L*0.9*Math.abs(Math.sin(t*22+i*1.3)));
+  if(h.glow) h.glow.forEach(m=>m.emissiveIntensity=L*0.35);
+  if(h.eyeBase){
+    const blink=(Math.sin(t*0.9+phase)>0.985)?0.12:1;
+    h.eyes.forEach((ey,i)=>{ ey.scale.set(1.25,1.25*blink,1.25); ey.position.x=h.eyeBase[i].x+Math.sin(t*1.3+phase)*0.012; ey.position.y=h.eyeBase[i].y+L*0.015; });
+  }
   if(h.variant==='b'){
     h.arms.forEach(a=>{
       const act=talk||cel;
